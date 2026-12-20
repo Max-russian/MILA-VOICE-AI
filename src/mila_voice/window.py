@@ -12,16 +12,16 @@ from PySide6.QtWidgets import (
 
 STYLE = """
 QMainWindow,QWidget{background:#090b13;color:#eef0ff;font-family:"Segoe UI";font-size:10pt}
-QWidget#centralRoot{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #111426,stop:0.55 #090b13,stop:1 #171027)}
-QFrame#sidebar{background:rgba(15,18,31,238);border-right:1px solid rgba(173,155,255,35)}
-QFrame#topbar,QFrame#card{background:rgba(28,32,51,190);border:1px solid rgba(190,178,255,48);border-radius:18px}
-QFrame#hero{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(78,57,132,205),stop:0.55 rgba(39,37,73,195),stop:1 rgba(22,31,55,210));border:1px solid rgba(194,175,255,100);border-radius:24px}
+QWidget#centralRoot{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1b2040,stop:0.32 #0b1020,stop:0.72 #111025,stop:1 #24183b)}
+QFrame#sidebar{background:rgba(20,24,44,225);border-right:1px solid rgba(194,178,255,95)}
+QFrame#topbar,QFrame#card{background:rgba(48,52,83,145);border:1px solid rgba(207,195,255,105);border-top:1px solid rgba(255,255,255,125);border-radius:22px}
+QFrame#hero{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(134,102,220,220),stop:0.48 rgba(68,62,126,205),stop:1 rgba(35,59,101,220));border:1px solid rgba(225,213,255,180);border-radius:28px}
 QLabel#brand{font-size:27pt;font-weight:900;color:#faf8ff}
 QLabel#eyebrow{color:#c2b1ff;font-size:8pt;font-weight:800;letter-spacing:2px}
 QLabel#muted{color:#a5adc4}
 QLabel#section{font-size:15pt;font-weight:750;color:#f5f2ff}
-QLabel#metric{font-size:21pt;font-weight:900;color:#f4f0ff}
-QPushButton{background:rgba(75,81,112,105);border:1px solid rgba(192,184,255,65);border-radius:12px;padding:12px 15px;font-weight:650;color:#eeeaff}
+QLabel#metric{font-size:25pt;font-weight:900;color:#ffffff}
+QPushButton{background:rgba(116,119,164,85);border:1px solid rgba(212,204,255,110);border-radius:14px;padding:13px 17px;font-weight:700;color:#f5f2ff}
 QPushButton:hover{background:rgba(128,101,232,125);border-color:#b9a7ff}
 QPushButton:pressed{background:rgba(105,79,207,180)}
 QPushButton:disabled{color:#71798f;background:rgba(35,39,56,130);border-color:rgba(130,137,165,25)}
@@ -29,7 +29,7 @@ QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #8065e
 QPushButton#primary:hover{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #947cf4,stop:1 #b08afa)}
 QPushButton#nav{text-align:left;padding:14px;background:transparent;border:1px solid transparent;color:#b5bdd2}
 QPushButton#nav:checked{background:rgba(129,100,226,65);color:#f0eaff;border:1px solid rgba(185,163,255,105)}
-QComboBox{background:rgba(9,13,26,190);border:1px solid rgba(178,171,221,65);border-radius:11px;padding:12px;min-height:20px}
+QComboBox{background:rgba(12,17,35,220);border:1px solid rgba(204,190,255,120);border-radius:14px;padding:14px;min-height:22px;color:#ffffff}
 QComboBox:hover{border-color:#a58cff}
 QComboBox QAbstractItemView{background:#171a2a;color:#f4f1ff;selection-background-color:#604bb2;border:1px solid #62548e}
 """
@@ -55,8 +55,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("MILA VOICE AI")
-        self.resize(1160, 740)
-        self.setMinimumSize(900, 620)
+        self.resize(1280, 820)
+        self.setMinimumSize(1040, 700)
         self.setStyleSheet(STYLE)
 
         root = QWidget()
@@ -69,14 +69,14 @@ class MainWindow(QMainWindow):
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(218)
         side = QVBoxLayout(sidebar)
-        side.setContentsMargins(18, 25, 18, 20)
+        side.setContentsMargins(20, 30, 20, 24)
         logo = QLabel("MILA")
         logo.setObjectName("brand")
         side.addWidget(logo)
         tagline = QLabel("VOICE  /  AI STUDIO")
         tagline.setObjectName("eyebrow")
         side.addWidget(tagline)
-        side.addSpacing(28)
+        side.addSpacing(36)
 
         self.nav_buttons = []
         for index, caption in enumerate(("◈   Студия", "⌁   Аудиоустройства", "ⓘ   О программе")):
@@ -91,14 +91,14 @@ class MainWindow(QMainWindow):
 
         gpu, gpu_box = make_card("ВАША СИСТЕМА", "GeForce GTX 1660 Super\n6 GB VRAM · целевая оптимизация")
         side.addWidget(gpu)
-        foot = QLabel("BUILD 0.2.0  •  WINDOWS")
+        foot = QLabel("BUILD 0.4.0  •  WINDOWS")
         foot.setObjectName("muted")
         side.addWidget(foot)
         row.addWidget(sidebar)
 
         content = QWidget()
         main = QVBoxLayout(content)
-        main.setContentsMargins(26, 22, 26, 22)
+        main.setContentsMargins(34, 30, 34, 30)
         main.setSpacing(16)
 
         top = QFrame()
@@ -136,7 +136,7 @@ class MainWindow(QMainWindow):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 2, 0, 0)
-        box.setSpacing(15)
+        box.setSpacing(20)
 
         hero = QFrame()
         hero.setObjectName("hero")
@@ -246,7 +246,7 @@ class MainWindow(QMainWindow):
         box.setContentsMargins(0, 2, 0, 0)
         panel, panel_box = make_card("MILA VOICE AI", "Настольная программа для преобразования голоса в реальном времени.")
         for line in (
-            "Версия интерфейса: 0.2.0",
+            "Версия интерфейса: 0.4.0",
             "Платформа: Windows 10 / 11, 64-bit",
             "Целевая видеокарта: NVIDIA GTX 1660 Super 6 GB",
             "Технология: RVC — подключение следующим этапом",
