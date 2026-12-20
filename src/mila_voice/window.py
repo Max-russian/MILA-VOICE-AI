@@ -1,31 +1,37 @@
 from __future__ import annotations
 
 import sounddevice as sd
-from PySide6.QtCore import Qt
+from pathlib import Path
+import shutil
+from PySide6.QtCore import Qt, QStandardPaths
+from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
     QPushButton, QStackedWidget, QVBoxLayout, QWidget, QMessageBox
 )
 
 STYLE = """
-QMainWindow,QWidget{background:#0b0d14;color:#edf0fa;font-family:"Segoe UI";font-size:10pt}
-QFrame#sidebar{background:#10131d;border-right:1px solid #252b3d}
-QFrame#topbar,QFrame#card{background:#141927;border:1px solid #252d42;border-radius:15px}
-QFrame#hero{background:#19162b;border:1px solid #403565;border-radius:18px}
-QLabel#brand{font-size:24pt;font-weight:900;color:#f4f1ff}
-QLabel#eyebrow{color:#a994f5;font-size:8pt;font-weight:800;letter-spacing:2px}
-QLabel#muted{color:#929bb0}
-QLabel#section{font-size:15pt;font-weight:750}
-QLabel#metric{font-size:20pt;font-weight:850}
-QPushButton{background:#22283a;border:1px solid #303952;border-radius:10px;padding:11px 14px;font-weight:650}
-QPushButton:hover{background:#303956;border-color:#8065e8}
-QPushButton:disabled{color:#6f778a;background:#171b27;border-color:#242a39}
-QPushButton#primary{background:#8065e8;border:1px solid #a08cf5;color:white;padding:14px}
-QPushButton#primary:hover{background:#927bf0}
-QPushButton#nav{text-align:left;padding:13px;background:transparent;border:0;color:#aeb6ca}
-QPushButton#nav:checked{background:#27213f;color:#e3dcff;border:1px solid #45386d}
-QComboBox{background:#0e1320;border:1px solid #303952;border-radius:9px;padding:11px;min-height:20px}
-QComboBox:hover{border-color:#8065e8}
+QMainWindow,QWidget{background:#090b13;color:#eef0ff;font-family:"Segoe UI";font-size:10pt}
+QWidget#centralRoot{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #111426,stop:0.55 #090b13,stop:1 #171027)}
+QFrame#sidebar{background:rgba(15,18,31,238);border-right:1px solid rgba(173,155,255,35)}
+QFrame#topbar,QFrame#card{background:rgba(28,32,51,190);border:1px solid rgba(190,178,255,48);border-radius:18px}
+QFrame#hero{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(78,57,132,205),stop:0.55 rgba(39,37,73,195),stop:1 rgba(22,31,55,210));border:1px solid rgba(194,175,255,100);border-radius:24px}
+QLabel#brand{font-size:27pt;font-weight:900;color:#faf8ff}
+QLabel#eyebrow{color:#c2b1ff;font-size:8pt;font-weight:800;letter-spacing:2px}
+QLabel#muted{color:#a5adc4}
+QLabel#section{font-size:15pt;font-weight:750;color:#f5f2ff}
+QLabel#metric{font-size:21pt;font-weight:900;color:#f4f0ff}
+QPushButton{background:rgba(75,81,112,105);border:1px solid rgba(192,184,255,65);border-radius:12px;padding:12px 15px;font-weight:650;color:#eeeaff}
+QPushButton:hover{background:rgba(128,101,232,125);border-color:#b9a7ff}
+QPushButton:pressed{background:rgba(105,79,207,180)}
+QPushButton:disabled{color:#71798f;background:rgba(35,39,56,130);border-color:rgba(130,137,165,25)}
+QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #8065e8,stop:1 #9b75f0);border:1px solid #c1aaff;color:white;padding:15px}
+QPushButton#primary:hover{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #947cf4,stop:1 #b08afa)}
+QPushButton#nav{text-align:left;padding:14px;background:transparent;border:1px solid transparent;color:#b5bdd2}
+QPushButton#nav:checked{background:rgba(129,100,226,65);color:#f0eaff;border:1px solid rgba(185,163,255,105)}
+QComboBox{background:rgba(9,13,26,190);border:1px solid rgba(178,171,221,65);border-radius:11px;padding:12px;min-height:20px}
+QComboBox:hover{border-color:#a58cff}
+QComboBox QAbstractItemView{background:#171a2a;color:#f4f1ff;selection-background-color:#604bb2;border:1px solid #62548e}
 """
 
 def make_card(title: str, hint: str = ""):
@@ -54,6 +60,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(STYLE)
 
         root = QWidget()
+        root.setObjectName("centralRoot")
         row = QHBoxLayout(root)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -118,6 +125,7 @@ class MainWindow(QMainWindow):
         row.addWidget(content, 1)
         self.setCentralWidget(root)
         self.refresh_devices()
+        self.refresh_models()
 
     def navigate(self, index: int):
         self.pages.setCurrentIndex(index)
@@ -163,9 +171,19 @@ class MainWindow(QMainWindow):
 
         model, model_box = make_card("Голосовая модель", "Локальные RVC-модели будут отображаться здесь после подключения AI-движка.")
         self.model_combo = QComboBox()
-        self.model_combo.addItem("Модели пока не добавлены")
-        self.model_combo.setEnabled(False)
         model_box.addWidget(self.model_combo)
+        model_actions = QHBoxLayout()
+        import_model = QPushButton("＋  ДОБАВИТЬ RVC-МОДЕЛЬ (.PTH)")
+        import_model.clicked.connect(self.import_model)
+        model_actions.addWidget(import_model)
+        refresh_models = QPushButton("↻  ОБНОВИТЬ")
+        refresh_models.clicked.connect(self.refresh_models)
+        model_actions.addWidget(refresh_models)
+        model_box.addLayout(model_actions)
+        self.model_hint = QLabel("Локальная библиотека голосов. Для запуска потребуется подключить RVC-движок.")
+        self.model_hint.setObjectName("muted")
+        self.model_hint.setWordWrap(True)
+        model_box.addWidget(self.model_hint)
         box.addWidget(model)
 
         controls = QHBoxLayout()
@@ -241,6 +259,50 @@ class MainWindow(QMainWindow):
         box.addStretch()
         return page
 
+    def model_directory(self) -> Path:
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        folder = Path(base) / "models"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def refresh_models(self):
+        folder = self.model_directory()
+        selected = self.model_combo.currentData()
+        self.model_combo.clear()
+        models = sorted(folder.glob("*.pth"), key=lambda p: p.name.lower())
+        for model in models:
+            self.model_combo.addItem(model.name, str(model))
+        if not models:
+            self.model_combo.addItem("RVC-модели пока не добавлены", None)
+        if selected:
+            index = self.model_combo.findData(selected)
+            if index >= 0:
+                self.model_combo.setCurrentIndex(index)
+        self.model_hint.setText("Библиотека: " + str(len(models)) + " моделей · " + str(folder) + "\nФайлы добавляются локально. Нейросетевое преобразование пока не подключено.")
+
+    def import_model(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Добавить RVC-модель", str(Path.home()), "RVC model (*.pth);;Все файлы (*.*)")
+        if not files:
+            return
+        folder = self.model_directory()
+        imported, errors = 0, []
+        for source in files:
+            src = Path(source)
+            target = folder / src.name
+            try:
+                if src.resolve() != target.resolve():
+                    if target.exists():
+                        target = folder / (src.stem + "_imported" + src.suffix)
+                    shutil.copy2(src, target)
+                imported += 1
+            except OSError as exc:
+                errors.append(src.name + ": " + str(exc))
+        self.refresh_models()
+        message = "Добавлено моделей: " + str(imported) + "."
+        if errors:
+            message += "\n\nОшибки:\n" + "\n".join(errors)
+        QMessageBox.information(self, "Библиотека голосов", message)
+
     def test_audio_devices(self):
         input_id = self.input_combo.currentData()
         output_id = self.output_combo.currentData()
@@ -261,6 +323,8 @@ class MainWindow(QMainWindow):
             device = sd.query_devices(int(output_id))
             rate = int(device["default_samplerate"])
             channels = min(2, int(device["max_output_channels"]))
+            if channels < 1:
+                raise RuntimeError("Устройство не поддерживает аудиовыход.")
             sd.check_output_settings(device=int(output_id), channels=channels, samplerate=rate, dtype="float32")
             results.append(f"✓ Вывод: {device['name']}\n  Поддерживается выход, {channels} канал(а), {rate} Гц.")
         except Exception as exc:
