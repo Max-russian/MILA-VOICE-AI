@@ -4,7 +4,7 @@ import sounddevice as sd
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
-    QPushButton, QStackedWidget, QVBoxLayout, QWidget
+    QPushButton, QStackedWidget, QVBoxLayout, QWidget, QMessageBox
 )
 
 STYLE = """
@@ -208,9 +208,14 @@ class MainWindow(QMainWindow):
         output_box.addWidget(self.output_combo)
         box.addWidget(output_card)
 
-        refresh = QPushButton("↻   ОБНОВИТЬ СПИСОК УСТРОЙСТВ")
+        device_actions = QHBoxLayout()
+        refresh = QPushButton("↻   ОБНОВИТЬ СПИСОК")
         refresh.clicked.connect(self.refresh_devices)
-        box.addWidget(refresh)
+        device_actions.addWidget(refresh)
+        self.test_devices_button = QPushButton("✓   ПРОВЕРИТЬ УСТРОЙСТВА")
+        self.test_devices_button.clicked.connect(self.test_audio_devices)
+        device_actions.addWidget(self.test_devices_button)
+        box.addLayout(device_actions)
         self.device_info = QLabel("Список устройств не проверен.")
         self.device_info.setObjectName("muted")
         box.addWidget(self.device_info)
@@ -235,6 +240,33 @@ class MainWindow(QMainWindow):
         box.addWidget(panel)
         box.addStretch()
         return page
+
+    def test_audio_devices(self):
+        input_id = self.input_combo.currentData()
+        output_id = self.output_combo.currentData()
+        if input_id is None or output_id is None:
+            QMessageBox.warning(self, "Проверка аудио", "Сначала выбери доступный микрофон и устройство вывода.")
+            return
+
+        results = []
+        try:
+            device = sd.query_devices(int(input_id))
+            rate = int(device["default_samplerate"])
+            sd.check_input_settings(device=int(input_id), channels=1, samplerate=rate, dtype="float32")
+            results.append(f"✓ Микрофон: {device['name']}\n  Поддерживается вход, 1 канал, {rate} Гц.")
+        except Exception as exc:
+            results.append(f"✕ Ошибка микрофона: {exc}")
+
+        try:
+            device = sd.query_devices(int(output_id))
+            rate = int(device["default_samplerate"])
+            channels = min(2, int(device["max_output_channels"]))
+            sd.check_output_settings(device=int(output_id), channels=channels, samplerate=rate, dtype="float32")
+            results.append(f"✓ Вывод: {device['name']}\n  Поддерживается выход, {channels} канал(а), {rate} Гц.")
+        except Exception as exc:
+            results.append(f"✕ Ошибка устройства вывода: {exc}")
+
+        QMessageBox.information(self, "Результат проверки аудио", "\n\n".join(results))
 
     def refresh_devices(self):
         try:
