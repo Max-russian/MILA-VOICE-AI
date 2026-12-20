@@ -27,12 +27,13 @@ GTX 1660 Super 6 GB VRAM and 16 GB RAM are optimization targets, not a guarantee
 
 ## Roadmap
 
-- [x] Dark desktop studio UI
+- [x] Glass-inspired desktop studio UI
+- [x] Local RVC .pth model library and import
 - [x] Microphone and output device selection
 - [x] Safe handling when audio devices cannot be enumerated
 - [x] Automated Windows x64 portable build
 - [ ] Audio capture and output streaming
-- [ ] RVC inference backend and local model manager
+- [ ] RVC inference backend (model import is available; inference is not connected)
 - [ ] Virtual audio cable routing and latency tuning
 - [ ] Signed installer
 
