@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         foot = QLabel("BUILD 0.2.0  •  WINDOWS")
         foot.setObjectName("muted")
         side.addWidget(foot)
-        row.addWidget(side)
+        row.addWidget(sidebar)
 
         content = QWidget()
         main = QVBoxLayout(content)
