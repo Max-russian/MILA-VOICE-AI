@@ -29,7 +29,7 @@ jobs:
           pip install pyinstaller
       - name: Build portable Windows app
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name MILA-VOICE-AI --collect-all PySide6 --collect-binaries sounddevice --collect-data sounddevice --hidden-import sounddevice src/mila_voice/__main__.py
+          pyinstaller --noconfirm --clean --windowed --onedir --paths src --name MILA-VOICE-AI --collect-all PySide6 --collect-binaries sounddevice --collect-data sounddevice --hidden-import sounddevice src/mila_voice/__main__.py
       - name: Create ZIP
         run: Compress-Archive -Path dist/MILA-VOICE-AI -DestinationPath MILA-VOICE-AI-Windows-x64.zip
       - uses: actions/upload-artifact@v4
