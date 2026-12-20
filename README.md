@@ -1,30 +1,39 @@
 # MILA VOICE AI
 
-Windows desktop voice-conversion application focused on real-time anime-style voice conversion.
+Windows desktop app for real-time AI voice conversion, with a dark studio interface.
 
-> **Development status:** foundation / prototype. The UI and project setup are being built first. Real AI conversion requires a compatible RVC inference backend and an authorized voice model. The current prototype does not pretend that a pitch filter is AI conversion.
+> **Current status:** the desktop interface and Windows build pipeline are in place. The RVC inference engine and actual neural voice conversion are not connected yet. Conversion controls remain disabled until the engine is available.
 
-## Target setup
-- Windows 10/11, Python 3.10–3.11
-- NVIDIA GPU: CUDA-enabled PyTorch (GTX 1660 Super 6 GB is a target, not a guarantee of real-time performance)
-- Microphone + headphones
-- VB-CABLE or another virtual audio cable for routing processed output into games, Discord and Telegram
+## Windows portable build (Python is not required on your PC)
 
-## Quick start
-1. Install Python 3.10 or 3.11 (64-bit).
-2. Run `scripts\\setup_windows.bat`.
-3. Run `scripts\\run_windows.bat`.
+1. Open the repository's **Actions** tab.
+2. Select **Build MILA VOICE AI for Windows**.
+3. Press **Run workflow** (or wait for the automatic build after a code update).
+4. Open the completed run and download **MILA-VOICE-AI-Windows-x64** from Artifacts.
+5. Extract the ZIP and run `MILA-VOICE-AI.exe` inside the extracted folder.
 
-The first setup installs CPU-compatible application dependencies. CUDA/PyTorch and the RVC backend will be configured separately after checking the exact driver and backend version. Do not paste API keys or private credentials into the repository.
+This is a portable application folder, not a single-file installer. Keep all extracted files together. Windows may show SmartScreen because the build is not code-signed.
+
+## Developer setup
+
+- Windows 10/11, 64-bit
+- Python 3.11 for developers/builds
+- PySide6 UI, sounddevice device enumeration
+- PyInstaller Windows packaging
+
+## Target hardware
+
+GTX 1660 Super 6 GB VRAM and 16 GB RAM are optimization targets, not a guarantee of low-latency conversion. Performance depends on the RVC model, inference backend, drivers, audio buffer settings and CPU.
 
 ## Roadmap
-- [x] Initial repository and desktop UI foundation
-- [x] Device selection and audio-routing guidance
-- [ ] Microphone capture and output streaming
-- [ ] RVC backend adapter and health checks
-- [ ] Local voice model manager
-- [ ] Virtual cable routing tests
-- [ ] Windows installer
 
-## Safety and licensing
-Use voice models you own or are authorized to use. Do not impersonate real people or use voice conversion to deceive, defraud, harass, or bypass identity checks. Check each model's license before redistribution.
+- [x] Dark desktop studio UI
+- [x] Microphone and output device selection
+- [x] Safe handling when audio devices cannot be enumerated
+- [x] Automated Windows x64 portable build
+- [ ] Audio capture and output streaming
+- [ ] RVC inference backend and local model manager
+- [ ] Virtual audio cable routing and latency tuning
+- [ ] Signed installer
+
+Use only voice models you are authorized to use. Do not use voice conversion to deceive, defraud, harass, or bypass identity checks.
