@@ -5,9 +5,12 @@ from pathlib import Path
 from mila_voice.voice_fx import PRESETS, VoiceStream
 import sys
 import json
+import math
+import random
+import time
 import shutil
-from PySide6.QtCore import Qt, QStandardPaths, QSettings, QRectF, QProcess
-from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient
+from PySide6.QtCore import QStandardPaths, QSettings, QRectF, QProcess, QTimer, QPointF, Qt
+from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient, QPen, QBrush
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QLineEdit
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
@@ -53,8 +56,8 @@ QFrame#topbar, QFrame#card {
 }
 QFrame#hero {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
-        stop:0 rgba(157,136,240,220), stop:0.3 rgba(89,83,163,205),
-        stop:0.65 rgba(46,75,128,205), stop:1 rgba(63,51,112,220));
+        stop:0 rgba(111,71,172,205), stop:0.3 rgba(68,43,110,195),
+        stop:0.65 rgba(35,23,61,190), stop:1 rgba(52,31,82,200));
     border: 1px solid rgba(232,221,255,175);
     border-top: 2px solid rgba(255,255,255,190);
     border-radius: 30px;
@@ -92,28 +95,78 @@ def make_card(title: str, hint: str = ""):
 
 
 class GlassWorkspace(QWidget):
-    """Paint a softly lit backdrop beneath the translucent panels."""
+    """Animated black and violet sky behind the studio panels."""
+    def __init__(self):
+        super().__init__()
+        rng = random.Random(42)
+        self.stars = [(rng.random(), rng.random(), rng.uniform(0.45, 1.55),
+                       rng.uniform(0, math.tau)) for _ in range(180)]
+        self.started = time.monotonic()
+        self.comet_at = 12.0
+        self.rng = random.Random()
+        self.timer = QTimer(self)
+        self.timer.setInterval(40)
+        self.timer.timeout.connect(self.update)
+        self.timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
+        width, height = rect.width(), rect.height()
         base = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        base.setColorAt(0, QColor("#11152c"))
-        base.setColorAt(0.55, QColor("#10182b"))
-        base.setColorAt(1, QColor("#21152f"))
+        base.setColorAt(0, QColor("#08070d"))
+        base.setColorAt(0.52, QColor("#100b1c"))
+        base.setColorAt(1, QColor("#1b102b"))
         painter.fillRect(rect, base)
         for x, y, radius, color in (
-            (0.30, 0.05, 0.55, "#6255bc"),
-            (0.92, 0.35, 0.47, "#225e83"),
-            (0.58, 0.95, 0.48, "#663f89"),
+            (0.32, 0.08, 0.52, "#502b96"),
+            (0.95, 0.42, 0.40, "#422078"),
+            (0.53, 0.98, 0.48, "#562e83"),
         ):
-            glow = QRadialGradient(rect.width() * x, rect.height() * y, rect.width() * radius)
+            glow = QRadialGradient(width * x, height * y, width * radius)
             tint = QColor(color)
-            tint.setAlpha(105)
+            tint.setAlpha(110)
             glow.setColorAt(0, tint)
             tint.setAlpha(0)
             glow.setColorAt(1, tint)
             painter.fillRect(rect, glow)
+        elapsed = time.monotonic() - self.started
+        for x, y, radius, phase in self.stars:
+            alpha = int(130 + 75 * math.sin(elapsed * 0.65 + phase))
+            color = QColor("#d7c5ff" if radius > 1 else "#a99cce")
+            color.setAlpha(alpha)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawEllipse(QPointF(x * width, y * height), radius, radius)
+        progress = (elapsed - self.comet_at) / 2.4
+        if 0 <= progress < 1:
+            head = QPointF(width * (1.10 - 1.25 * progress),
+                           height * (0.04 + 0.62 * progress))
+            fade = math.sin(math.pi * progress)
+            end = QPointF(head.x() + width * 0.17, head.y() - height * 0.084)
+            trail = QLinearGradient(head, end)
+            trail.setColorAt(0, QColor(231, 213, 255, int(240 * fade)))
+            trail.setColorAt(0.25, QColor(160, 100, 255, int(160 * fade)))
+            trail.setColorAt(1, QColor(100, 48, 220, 0))
+            for thickness in (8, 3, 1):
+                pen = QPen(QBrush(trail), thickness)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                painter.drawLine(head, end)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(245, 230, 255, int(255 * fade)))
+            painter.drawEllipse(head, 3, 3)
+        elif progress >= 1:
+            self.comet_at = elapsed + self.rng.uniform(30, 65)
         painter.end()
 
 
@@ -258,7 +311,7 @@ class MainWindow(QMainWindow):
         emblem = QLabel("M")
         emblem.setAlignment(Qt.AlignmentFlag.AlignCenter)
         emblem.setFixedSize(108, 108)
-        emblem.setStyleSheet("font-size:58pt;font-weight:900;color:#b5a2ff;background:#292044;border-radius:22px")
+        emblem.setStyleSheet("font-size:58pt;font-weight:900;color:#d0b5ff;background:#241333;border-radius:22px")
         hero_row.addWidget(emblem)
         box.addWidget(hero)
 
@@ -630,3 +683,25 @@ class MainWindow(QMainWindow):
             self.input_combo.addItem("Список недоступен")
             self.output_combo.addItem("Список недоступен")
             self.device_info.setText(f"Ошибка аудиоподсистемы: {exc}")
+
+GLASS_STYLE += """
+QFrame#sidebar { background: rgba(14, 10, 24, 185); border-right: 1px solid rgba(170, 123, 255, 90); }
+QFrame#topbar, QFrame#card {
+    background: qlineargradient(x1:0,y1:0,x2:0.8,y2:1,
+        stop:0 rgba(65,43,91,165), stop:0.22 rgba(34,24,53,172),
+        stop:0.75 rgba(18,14,29,185), stop:1 rgba(49,31,74,170));
+    border: 1px solid rgba(169,128,244,95);
+    border-top: 1px solid rgba(222,197,255,155);
+    border-radius: 24px;
+}
+QPushButton { background: rgba(57,37,87,155); border: 1px solid rgba(166,123,242,105); }
+QPushButton:hover { background: rgba(100,65,154,175); }
+QPushButton:checked { background: rgba(122,79,195,195); border: 1px solid #d4baff; }
+QPushButton#nav { background: transparent; }
+QPushButton#nav:checked { background: rgba(110,69,173,120); }
+QPushButton#primary {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #a174ff,stop:0.5 #7544d4,stop:1 #552a9d);
+    border: 1px solid #c6a5ff;
+}
+QLabel#muted { color: #b6a9ca; }
+"""
