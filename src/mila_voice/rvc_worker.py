@@ -122,6 +122,8 @@ def main():
             notify("error", "Ошибка обработки RVC. Подробности в журнале.")
             stopped.set()
 
+    # Warm up the content encoder and pitch pipeline before opening the devices.
+    convert(np.zeros(context + block, dtype=np.float32))
     sd.check_input_settings(device=args.input, channels=1, samplerate=rate, dtype="float32")
     sd.check_output_settings(device=args.output, channels=1, samplerate=rate, dtype="float32")
     with sd.Stream(device=(args.input, args.output), samplerate=rate, blocksize=block,
