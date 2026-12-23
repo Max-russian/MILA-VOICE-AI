@@ -3,7 +3,7 @@ from __future__ import annotations
 import sounddevice as sd
 from pathlib import Path
 import shutil
-from PySide6.QtCore import Qt, QStandardPaths
+from PySide6.QtCore import Qt, QStandardPaths, QSettings
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
@@ -126,6 +126,27 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         self.refresh_devices()
         self.refresh_models()
+        self.settings = QSettings("MILA", "MILA VOICE AI")
+        self.restore_preferences()
+
+    def restore_preferences(self):
+        model = self.settings.value("studio/model", "", type=str)
+        index = self.model_combo.findData(model)
+        if index >= 0:
+            self.model_combo.setCurrentIndex(index)
+        for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
+            name = self.settings.value("audio/" + key, "", type=str)
+            index = combo.findText(name)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+
+    def closeEvent(self, event):
+        self.settings.setValue("studio/model", self.model_combo.currentData() or "")
+        for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
+            if combo.currentData() is not None:
+                self.settings.setValue("audio/" + key, combo.currentText())
+        self.settings.sync()
+        super().closeEvent(event)
 
     def navigate(self, index: int):
         self.pages.setCurrentIndex(index)
@@ -333,6 +354,8 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Результат проверки аудио", "\n\n".join(results))
 
     def refresh_devices(self):
+        previous_input = self.input_combo.currentText()
+        previous_output = self.output_combo.currentText()
         try:
             devices = sd.query_devices()
             inputs = [(str(d["name"]), i) for i, d in enumerate(devices) if int(d["max_input_channels"]) > 0]
@@ -343,6 +366,10 @@ class MainWindow(QMainWindow):
                 self.input_combo.addItem(name, index)
             for name, index in outputs:
                 self.output_combo.addItem(name, index)
+            for combo, previous in ((self.input_combo, previous_input), (self.output_combo, previous_output)):
+                index = combo.findText(previous) if previous else -1
+                if index >= 0:
+                    combo.setCurrentIndex(index)
             if not inputs:
                 self.input_combo.addItem("Микрофоны не найдены")
             if not outputs:
