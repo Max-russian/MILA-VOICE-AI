@@ -197,7 +197,11 @@ class MainWindow(QMainWindow):
         self.engine_process = None
         self.engine_log = ""
         self.voice_stream = VoiceStream()
-        self.select_preset(self.settings.value("studio/preset", 0, type=int))
+        preset = self.settings.value("studio/preset", 0, type=int)
+        if not self.settings.contains("studio/presetVersion") and preset == 6:
+            preset = len(PRESETS)
+        self.settings.setValue("studio/presetVersion", 2)
+        self.select_preset(preset)
 
     def restore_preferences(self):
         model = self.settings.value("studio/model", "", type=str)
