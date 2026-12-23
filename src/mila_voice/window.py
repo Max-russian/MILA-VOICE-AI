@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sounddevice as sd
 from pathlib import Path
+from mila_voice.voice_fx import PRESETS, VoiceStream
 import sys
 import json
 import shutil
@@ -30,6 +31,7 @@ QPushButton:hover{background:rgba(128,101,232,125);border-color:#b9a7ff}
 QPushButton:pressed{background:rgba(105,79,207,180)}
 QPushButton:disabled{color:#71798f;background:rgba(35,39,56,130);border-color:rgba(130,137,165,25)}
 QPushButton#primary{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #8065e8,stop:1 #9b75f0);border:1px solid #c1aaff;color:white;padding:15px}
+QPushButton:checked { background: rgba(137,113,235,180); border: 1px solid #c9b9ff; color: white; }
 QPushButton#primary:hover{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #947cf4,stop:1 #b08afa)}
 QPushButton#nav{text-align:left;padding:14px;background:transparent;border:1px solid transparent;color:#b5bdd2}
 QPushButton#nav:checked{background:rgba(129,100,226,65);color:#f0eaff;border:1px solid rgba(185,163,255,105)}
@@ -120,7 +122,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("MILA VOICE AI")
         self.resize(1280, 820)
-        self.setMinimumSize(1040, 700)
+        self.setMinimumSize(900, 650)
         self.setStyleSheet(STYLE + GLASS_STYLE)
 
         root = GlassWorkspace()
@@ -194,6 +196,8 @@ class MainWindow(QMainWindow):
         self.restore_preferences()
         self.engine_process = None
         self.engine_log = ""
+        self.voice_stream = VoiceStream()
+        self.select_preset(self.settings.value("studio/preset", 0, type=int))
 
     def restore_preferences(self):
         model = self.settings.value("studio/model", "", type=str)
@@ -208,6 +212,7 @@ class MainWindow(QMainWindow):
                 combo.setCurrentIndex(index)
 
     def closeEvent(self, event):
+        self.settings.setValue("studio/preset", self.preset_index)
         self.settings.setValue("studio/model", self.model_combo.currentData() or "")
         for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
             if combo.currentData() is not None:
@@ -253,15 +258,20 @@ class MainWindow(QMainWindow):
         hero_row.addWidget(emblem)
         box.addWidget(hero)
 
-        metrics = QGridLayout()
-        metrics.setSpacing(12)
-        for col, (value, label) in enumerate((("RVC", "AI ENGINE"), ("—", "LATENCY"), ("6 GB", "TARGET VRAM"))):
-            tile, tile_box = make_card(value, label)
-            tile_box.itemAt(0).widget().setObjectName("metric")
-            metrics.addWidget(tile, 0, col)
-        box.addLayout(metrics)
+        voices, voices_box = make_card("Выбери голос", "Встроенные эффекты работают без загрузки моделей.")
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self.preset_buttons = []
+        for i, (name, _) in enumerate(PRESETS + (("RVC · нейросеть", None),)):
+            button = QPushButton(name)
+            button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, index=i: self.select_preset(index))
+            grid.addWidget(button, i // 3, i % 3)
+            self.preset_buttons.append(button)
+        voices_box.addLayout(grid)
+        box.addWidget(voices)
 
-        model, model_box = make_card("Голосовая модель", "Выбери голос из локальной библиотеки или добавь файл модели.")
+        self.model_panel, model_box = make_card("Голосовая модель", "Выбери голос из локальной библиотеки или добавь файл модели.")
         self.model_combo = QComboBox()
         self.model_combo.hide()
         self.voice_search = QLineEdit()
@@ -285,7 +295,7 @@ class MainWindow(QMainWindow):
         self.model_hint.setObjectName("muted")
         self.model_hint.setWordWrap(True)
         model_box.addWidget(self.model_hint)
-        box.addWidget(model)
+        box.addWidget(self.model_panel)
 
         controls = QHBoxLayout()
         self.start_button = QPushButton("▶   ЗАПУСТИТЬ ПРЕОБРАЗОВАНИЕ")
@@ -298,10 +308,10 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.stop_button, 1)
         box.addLayout(controls)
 
-        engine_button = QPushButton("Настроить Python для RVC")
-        engine_button.clicked.connect(self.configure_engine)
-        box.addWidget(engine_button)
-        notice = QLabel("RVC  ·  ПОТОКОВАЯ ОБРАБОТКА")
+        self.engine_button = QPushButton("Настроить Python для RVC")
+        self.engine_button.clicked.connect(self.configure_engine)
+        box.addWidget(self.engine_button)
+        notice = QLabel("MILA  ·  ГОЛОСОВАЯ СТУДИЯ")
         notice.setObjectName("muted")
         notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
         box.addWidget(notice)
@@ -363,6 +373,38 @@ class MainWindow(QMainWindow):
         box.addStretch()
         return page
 
+    def start_builtin(self):
+        input_id = self.input_combo.currentData()
+        output_id = self.output_combo.currentData()
+        if input_id is None or output_id is None:
+            QMessageBox.warning(self, "Аудио", "Выбери микрофон и выход в разделе аудиоустройств.")
+            return
+        try:
+            self.voice_stream.set_pitch(PRESETS[self.preset_index][1])
+            self.voice_stream.start(int(input_id), int(output_id))
+        except Exception as exc:
+            QMessageBox.warning(self, "Аудио", str(exc))
+            return
+        self.start_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        self.status.setText("●  ГОЛОС: АКТИВЕН")
+
+    def select_preset(self, index):
+        if not 0 <= index <= len(PRESETS):
+            index = 0
+        previous = getattr(self, "preset_index", index)
+        if (previous == len(PRESETS)) != (index == len(PRESETS)):
+            self.stop_conversion()
+        self.preset_index = index
+        for i, button in enumerate(self.preset_buttons):
+            button.setChecked(i == index)
+        neural = index == len(PRESETS)
+        self.model_panel.setVisible(neural)
+        self.engine_button.setVisible(neural)
+        if not neural:
+            self.voice_stream.set_pitch(PRESETS[index][1])
+        self.settings.setValue("studio/preset", index)
+
     def configure_engine(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Выбери python.exe из окружения .engine", "", "Python (python.exe);;Все файлы (*.*)"
@@ -373,6 +415,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "RVC", "Путь сохранён.")
 
     def start_conversion(self):
+        if self.preset_index < len(PRESETS):
+            self.start_builtin()
+            return
         if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
             return
         model = self.model_combo.currentData()
@@ -446,6 +491,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "RVC остановлен", self.engine_log[-2500:])
 
     def stop_conversion(self):
+        self.voice_stream.stop()
+        self.start_button.setEnabled(True)
+        self.stop_button.setEnabled(False)
+        self.status.setText("●  ГОЛОС: ОЖИДАНИЕ")
         if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
             self.engine_process.terminate()
             self.stop_button.setEnabled(False)
