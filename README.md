@@ -1,8 +1,12 @@
 # MILA VOICE AI
 
-Windows desktop voice studio with a glass-inspired interface, local voice library and an experimental streaming RVC backend.
+Windows desktop voice studio with a glass-inspired interface, built-in pitch presets, local voice library and an experimental streaming RVC backend.
 
-## Start on Windows
+## Quick start
+
+Open the app, select a built-in voice preset and press Start. Change presets while audio is running. Built-in presets shift pitch locally and require no downloads. Select **RVC · нейросеть** for a neural model, which requires the separate setup below.
+
+## Start on Windows (RVC)
 
 1. Download the Windows artifact from **Actions → Build MILA VOICE AI for Windows**, extract the entire archive and open the application folder.
 2. Install 64-bit Python 3.10 with the Python launcher. Install a current NVIDIA driver if using CUDA.
