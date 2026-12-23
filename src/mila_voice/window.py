@@ -3,7 +3,9 @@ from __future__ import annotations
 import sounddevice as sd
 from pathlib import Path
 import shutil
-from PySide6.QtCore import Qt, QStandardPaths, QSettings
+from PySide6.QtCore import Qt, QStandardPaths, QSettings, QRectF
+from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient
+from PySide6.QtWidgets import QListWidget, QListWidgetItem, QLineEdit
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
@@ -11,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 STYLE = """
-QMainWindow,QWidget{background:#090b13;color:#eef0ff;font-family:"Segoe UI";font-size:10pt}
+QMainWindow,QWidget{background:transparent;color:#eef0ff;font-family:"Segoe UI";font-size:10pt}
 QWidget#centralRoot{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1b2040,stop:0.32 #0b1020,stop:0.72 #111025,stop:1 #24183b)}
 QFrame#sidebar{background:rgba(20,24,44,225);border-right:1px solid rgba(194,178,255,95)}
 QFrame#topbar,QFrame#card{background:rgba(48,52,83,145);border:1px solid rgba(207,195,255,105);border-top:1px solid rgba(255,255,255,125);border-radius:22px}
@@ -34,6 +36,40 @@ QComboBox:hover{border-color:#a58cff}
 QComboBox QAbstractItemView{background:#171a2a;color:#f4f1ff;selection-background-color:#604bb2;border:1px solid #62548e}
 """
 
+GLASS_STYLE = """
+QWidget#centralRoot { background: transparent; }
+QFrame#sidebar { background: rgba(22, 26, 49, 210); border-right: 1px solid rgba(207, 209, 255, 85); }
+QFrame#topbar, QFrame#card {
+    background: qlineargradient(x1:0,y1:0,x2:0.7,y2:1,
+        stop:0 rgba(116,127,170,135), stop:0.16 rgba(65,72,108,155),
+        stop:0.65 rgba(39,46,76,170), stop:1 rgba(76,79,115,150));
+    border: 1px solid rgba(203,211,255,95);
+    border-top: 1px solid rgba(245,246,255,160);
+    border-radius: 24px;
+}
+QFrame#hero {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
+        stop:0 rgba(157,136,240,220), stop:0.3 rgba(89,83,163,205),
+        stop:0.65 rgba(46,75,128,205), stop:1 rgba(63,51,112,220));
+    border: 1px solid rgba(232,221,255,175);
+    border-top: 2px solid rgba(255,255,255,190);
+    border-radius: 30px;
+}
+QPushButton { border-radius: 17px; }
+QPushButton#nav:checked { background: rgba(155,140,246,90); border: 1px solid rgba(216,206,255,130); }
+QLineEdit, QListWidget {
+    background: rgba(15,20,42,175);
+    border: 1px solid rgba(198,202,255,95);
+    border-radius: 16px;
+    padding: 8px;
+    color: #f5f2ff;
+    selection-background-color: #6654ad;
+}
+QListWidget::item { padding: 10px; border-radius: 10px; }
+QListWidget::item:selected { background: rgba(143,119,231,150); }
+"""
+
+
 def make_card(title: str, hint: str = ""):
     frame = QFrame()
     frame.setObjectName("card")
@@ -51,15 +87,41 @@ def make_card(title: str, hint: str = ""):
     return frame, box
 
 
+class GlassWorkspace(QWidget):
+    """Paint a softly lit backdrop beneath the translucent panels."""
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect())
+        base = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        base.setColorAt(0, QColor("#11152c"))
+        base.setColorAt(0.55, QColor("#10182b"))
+        base.setColorAt(1, QColor("#21152f"))
+        painter.fillRect(rect, base)
+        for x, y, radius, color in (
+            (0.30, 0.05, 0.55, "#6255bc"),
+            (0.92, 0.35, 0.47, "#225e83"),
+            (0.58, 0.95, 0.48, "#663f89"),
+        ):
+            glow = QRadialGradient(rect.width() * x, rect.height() * y, rect.width() * radius)
+            tint = QColor(color)
+            tint.setAlpha(105)
+            glow.setColorAt(0, tint)
+            tint.setAlpha(0)
+            glow.setColorAt(1, tint)
+            painter.fillRect(rect, glow)
+        painter.end()
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("MILA VOICE AI")
         self.resize(1280, 820)
         self.setMinimumSize(1040, 700)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(STYLE + GLASS_STYLE)
 
-        root = QWidget()
+        root = GlassWorkspace()
         root.setObjectName("centralRoot")
         row = QHBoxLayout(root)
         row.setContentsMargins(0, 0, 0, 0)
@@ -134,6 +196,7 @@ class MainWindow(QMainWindow):
         index = self.model_combo.findData(model)
         if index >= 0:
             self.model_combo.setCurrentIndex(index)
+            self.sync_voice_list()
         for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
             name = self.settings.value("audio/" + key, "", type=str)
             index = combo.findText(name)
@@ -190,9 +253,18 @@ class MainWindow(QMainWindow):
             metrics.addWidget(tile, 0, col)
         box.addLayout(metrics)
 
-        model, model_box = make_card("Голосовая модель", "Локальные RVC-модели будут отображаться здесь после подключения AI-движка.")
+        model, model_box = make_card("Голосовая модель", "Выбери голос из локальной библиотеки или добавь файл модели.")
         self.model_combo = QComboBox()
-        model_box.addWidget(self.model_combo)
+        self.model_combo.hide()
+        self.voice_search = QLineEdit()
+        self.voice_search.setPlaceholderText("Поиск по имени голоса…")
+        model_box.addWidget(self.voice_search)
+        self.voice_list = QListWidget()
+        self.voice_list.setMinimumHeight(88)
+        self.voice_list.setMaximumHeight(150)
+        model_box.addWidget(self.voice_list)
+        self.voice_search.textChanged.connect(self.filter_voices)
+        self.voice_list.currentItemChanged.connect(self.select_voice)
         model_actions = QHBoxLayout()
         import_model = QPushButton("＋  ДОБАВИТЬ RVC-МОДЕЛЬ (.PTH)")
         import_model.clicked.connect(self.import_model)
@@ -280,6 +352,31 @@ class MainWindow(QMainWindow):
         box.addStretch()
         return page
 
+    def filter_voices(self, text):
+        for i in range(self.voice_list.count()):
+            item = self.voice_list.item(i)
+            item.setHidden(text.casefold() not in item.text().casefold())
+
+    def select_voice(self, current, previous):
+        if current is not None:
+            index = self.model_combo.findData(current.data(Qt.ItemDataRole.UserRole))
+            if index >= 0:
+                self.model_combo.setCurrentIndex(index)
+
+    def sync_voice_list(self):
+        selected = self.model_combo.currentData()
+        self.voice_list.clear()
+        for i in range(self.model_combo.count()):
+            path = self.model_combo.itemData(i)
+            if path is None:
+                continue
+            item = QListWidgetItem(self.model_combo.itemText(i))
+            item.setData(Qt.ItemDataRole.UserRole, path)
+            self.voice_list.addItem(item)
+            if path == selected:
+                self.voice_list.setCurrentItem(item)
+        self.filter_voices(self.voice_search.text())
+
     def model_directory(self) -> Path:
         base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
         folder = Path(base) / "models"
@@ -299,6 +396,7 @@ class MainWindow(QMainWindow):
             index = self.model_combo.findData(selected)
             if index >= 0:
                 self.model_combo.setCurrentIndex(index)
+        self.sync_voice_list()
         self.model_hint.setText("Библиотека: " + str(len(models)) + " моделей · " + str(folder) + "\nФайлы добавляются локально. Нейросетевое преобразование пока не подключено.")
 
     def import_model(self):
