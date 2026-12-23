@@ -15,7 +15,7 @@ if errorlevel 1 goto failed
 echo Installing NVIDIA CUDA 12.1 PyTorch. A large download is required.
 "%PY%" -m pip install torch==2.1.2 torchaudio==2.1.2 --index-url https://download.pytorch.org/whl/cu121
 if errorlevel 1 goto failed
-"%PY%" -m pip install "numpy<2" "rvc-python==0.1.5" sounddevice scipy
+"%PY%" -m pip install "numpy<2" "rvc-python==0.1.4" sounddevice scipy
 if errorlevel 1 goto failed
 "%PY%" -c "import torch, sounddevice, rvc_python; print('CUDA:', torch.cuda.is_available())"
 if errorlevel 1 goto failed
