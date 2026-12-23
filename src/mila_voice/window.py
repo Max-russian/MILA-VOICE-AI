@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import sounddevice as sd
 from pathlib import Path
+import sys
+import json
 import shutil
-from PySide6.QtCore import Qt, QStandardPaths, QSettings, QRectF
+from PySide6.QtCore import Qt, QStandardPaths, QSettings, QRectF, QProcess
 from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QLineEdit
 from PySide6.QtWidgets import QFileDialog
@@ -174,7 +176,7 @@ class MainWindow(QMainWindow):
         top_titles.addWidget(QLabel("Панель управления голосом"))
         top_row.addLayout(top_titles)
         top_row.addStretch()
-        self.status = QLabel("●  AI ENGINE: NOT CONNECTED")
+        self.status = QLabel("●  RVC: ОЖИДАНИЕ")
         self.status.setStyleSheet("color:#e5b96d;font-weight:800")
         top_row.addWidget(self.status)
         main.addWidget(top)
@@ -190,6 +192,8 @@ class MainWindow(QMainWindow):
         self.refresh_models()
         self.settings = QSettings("MILA", "MILA VOICE AI")
         self.restore_preferences()
+        self.engine_process = None
+        self.engine_log = ""
 
     def restore_preferences(self):
         model = self.settings.value("studio/model", "", type=str)
@@ -209,6 +213,10 @@ class MainWindow(QMainWindow):
             if combo.currentData() is not None:
                 self.settings.setValue("audio/" + key, combo.currentText())
         self.settings.sync()
+        self.stop_conversion()
+        if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
+            self.engine_process.kill()
+            self.engine_process.waitForFinished(2000)
         super().closeEvent(event)
 
     def navigate(self, index: int):
@@ -273,7 +281,7 @@ class MainWindow(QMainWindow):
         refresh_models.clicked.connect(self.refresh_models)
         model_actions.addWidget(refresh_models)
         model_box.addLayout(model_actions)
-        self.model_hint = QLabel("Локальная библиотека голосов. Для запуска потребуется подключить RVC-движок.")
+        self.model_hint = QLabel("Выбери модель и аудиоустройства перед запуском.")
         self.model_hint.setObjectName("muted")
         self.model_hint.setWordWrap(True)
         model_box.addWidget(self.model_hint)
@@ -282,15 +290,18 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         self.start_button = QPushButton("▶   ЗАПУСТИТЬ ПРЕОБРАЗОВАНИЕ")
         self.start_button.setObjectName("primary")
-        self.start_button.setEnabled(False)
-        self.start_button.setToolTip("Сначала необходимо подключить RVC inference engine.")
+        self.start_button.clicked.connect(self.start_conversion)
         controls.addWidget(self.start_button, 2)
         self.stop_button = QPushButton("■   ОСТАНОВИТЬ")
         self.stop_button.setEnabled(False)
+        self.stop_button.clicked.connect(self.stop_conversion)
         controls.addWidget(self.stop_button, 1)
         box.addLayout(controls)
 
-        notice = QLabel("ПРЕДВАРИТЕЛЬНАЯ СБОРКА  ·  НЕЙРОСЕТЕВОЕ ПРЕОБРАЗОВАНИЕ ЕЩЁ НЕ ПОДКЛЮЧЕНО")
+        engine_button = QPushButton("Настроить Python для RVC")
+        engine_button.clicked.connect(self.configure_engine)
+        box.addWidget(engine_button)
+        notice = QLabel("RVC  ·  ПОТОКОВАЯ ОБРАБОТКА")
         notice.setObjectName("muted")
         notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
         box.addWidget(notice)
@@ -342,8 +353,8 @@ class MainWindow(QMainWindow):
             "Версия интерфейса: 0.4.0",
             "Платформа: Windows 10 / 11, 64-bit",
             "Целевая видеокарта: NVIDIA GTX 1660 Super 6 GB",
-            "Технология: RVC — подключение следующим этапом",
-            "Статус: предварительная сборка",
+            "Технология: RVC · отдельное окружение",
+            "Статус: экспериментальный потоковый режим",
         ):
             item = QLabel("•  " + line)
             item.setWordWrap(True)
@@ -351,6 +362,93 @@ class MainWindow(QMainWindow):
         box.addWidget(panel)
         box.addStretch()
         return page
+
+    def configure_engine(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выбери python.exe из окружения .engine", "", "Python (python.exe);;Все файлы (*.*)"
+        )
+        if path:
+            self.settings.setValue("engine/python", path)
+            self.settings.sync()
+            QMessageBox.information(self, "RVC", "Путь сохранён.")
+
+    def start_conversion(self):
+        if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
+            return
+        model = self.model_combo.currentData()
+        input_id = self.input_combo.currentData()
+        output_id = self.output_combo.currentData()
+        if not model or input_id is None or output_id is None:
+            QMessageBox.warning(self, "Запуск RVC", "Выбери голос, микрофон и выход.")
+            return
+        root = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+        default_python = root / ".engine" / "Scripts" / "python.exe"
+        python = self.settings.value("engine/python", str(default_python), type=str)
+        if not Path(python).is_file():
+            QMessageBox.information(self, "RVC", "Сначала запусти scripts\\setup_engine.bat или выбери установленный Python для RVC.")
+            self.configure_engine()
+            return
+        worker = Path(__file__).with_name("rvc_worker.py")
+        if not worker.is_file():
+            QMessageBox.warning(self, "RVC", "Файл обработчика отсутствует.")
+            return
+        self.engine_log = ""
+        self.engine_buffer = ""
+        proc = QProcess(self)
+        self.engine_process = proc
+        proc.readyReadStandardOutput.connect(self.read_engine_output)
+        proc.readyReadStandardError.connect(self.read_engine_error)
+        proc.finished.connect(self.engine_finished)
+        proc.errorOccurred.connect(self.engine_error)
+        self.start_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        self.status.setText("●  RVC: ЗАГРУЗКА")
+        proc.start(python, ["-u", str(worker), "--model", str(model),
+                            "--input", str(input_id), "--output", str(output_id)])
+
+    def read_engine_output(self):
+        if not self.engine_process:
+            return
+        self.engine_buffer += bytes(self.engine_process.readAllStandardOutput()).decode("utf-8", "replace")
+        while "\n" in self.engine_buffer:
+            line, self.engine_buffer = self.engine_buffer.split("\n", 1)
+            if not line.startswith("MILA:"):
+                continue
+            try:
+                msg = json.loads(line[5:])
+            except ValueError:
+                continue
+            if msg.get("kind") == "ready":
+                self.status.setText("●  RVC: АУДИО ОТКРЫТО")
+            elif msg.get("kind") == "error":
+                self.engine_log += "\n" + msg.get("message", "")
+
+    def read_engine_error(self):
+        if self.engine_process:
+            self.engine_log = (self.engine_log + bytes(self.engine_process.readAllStandardError()).decode("utf-8", "replace"))[-6000:]
+
+    def engine_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.engine_log = "Не удалось запустить Python."
+            self.engine_finished(1, QProcess.ExitStatus.NormalExit)
+
+    def engine_finished(self, exit_code, exit_status):
+        self.read_engine_output()
+        self.read_engine_error()
+        proc = self.engine_process
+        self.engine_process = None
+        if proc:
+            proc.deleteLater()
+        self.start_button.setEnabled(True)
+        self.stop_button.setEnabled(False)
+        self.status.setText("●  RVC: ОЖИДАНИЕ")
+        if exit_code != 0 and self.engine_log.strip():
+            QMessageBox.warning(self, "RVC остановлен", self.engine_log[-2500:])
+
+    def stop_conversion(self):
+        if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
+            self.engine_process.terminate()
+            self.stop_button.setEnabled(False)
 
     def filter_voices(self, text):
         for i in range(self.voice_list.count()):
@@ -397,7 +495,7 @@ class MainWindow(QMainWindow):
             if index >= 0:
                 self.model_combo.setCurrentIndex(index)
         self.sync_voice_list()
-        self.model_hint.setText("Библиотека: " + str(len(models)) + " моделей · " + str(folder) + "\nФайлы добавляются локально. Нейросетевое преобразование пока не подключено.")
+        self.model_hint.setText("Библиотека: " + str(len(models)) + " моделей · " + str(folder) + "\nИспользуй только доверенные модели.")
 
     def import_model(self):
         files, _ = QFileDialog.getOpenFileNames(self, "Добавить RVC-модель", str(Path.home()), "RVC model (*.pth);;Все файлы (*.*)")
