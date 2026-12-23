@@ -20,6 +20,17 @@ class PitchShifter:
         self.position = 0
         self.phase = 0.0
         self.semitones = 0
+        taps = np.arange(257, dtype=np.float64) - 128
+        kernel = np.sinc(2 * 350 / rate * taps) * np.hamming(257)
+        self.lowpass = (kernel / kernel.sum()).astype(np.float32)
+        self.eq_history = np.zeros(256, dtype=np.float32)
+
+    def female_color(self, samples):
+        extended = np.concatenate((self.eq_history, samples))
+        low = np.convolve(extended, self.lowpass, mode="valid")
+        dry = extended[128:128 + len(samples)]
+        self.eq_history = extended[-256:].copy()
+        return np.clip(dry * 1.08 - low * 0.38, -0.98, 0.98).astype(np.float32)
 
     def process(self, samples):
         samples = np.asarray(samples, dtype=np.float32)
@@ -46,7 +57,8 @@ class PitchShifter:
         result = tap(phase) * weight + tap(second) * (1 - weight)
         self.phase = float((self.phase + n * (1 - ratio) / span) % 1)
         self.position = (self.position + n) % size
-        return np.clip(result, -0.98, 0.98).astype(np.float32)
+        result = np.clip(result, -0.98, 0.98).astype(np.float32)
+        return self.female_color(result) if self.semitones == 4 else result
 
 
 class VoiceStream:
