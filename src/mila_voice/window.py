@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient, QP
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QLineEdit
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QDialog, QTextBrowser, QScrollArea,
     QPushButton, QStackedWidget, QVBoxLayout, QWidget, QMessageBox
 )
 
@@ -240,7 +240,12 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self.studio_page())
         self.pages.addWidget(self.devices_page())
         self.pages.addWidget(self.about_page())
-        main.addWidget(self.pages, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(self.pages)
+        scroll.viewport().setAutoFillBackground(False)
+        main.addWidget(scroll, 1)
         row.addWidget(content, 1)
         self.setCentralWidget(root)
         self.refresh_devices()
@@ -250,11 +255,14 @@ class MainWindow(QMainWindow):
         self.engine_process = None
         self.engine_log = ""
         self.voice_stream = VoiceStream()
+        self.monitor_stream = VoiceStream()
         preset = self.settings.value("studio/preset", 0, type=int)
         if not self.settings.contains("studio/presetVersion") and preset == 6:
             preset = len(PRESETS)
         self.settings.setValue("studio/presetVersion", 2)
         self.select_preset(preset)
+        if not self.settings.value("guide/seen", False, type=bool):
+            QTimer.singleShot(0, self.show_guide)
 
     def restore_preferences(self):
         model = self.settings.value("studio/model", "", type=str)
@@ -262,6 +270,10 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.model_combo.setCurrentIndex(index)
             self.sync_voice_list()
+        monitor = self.settings.value("audio/monitor", "", type=str)
+        index = self.monitor_output.findText(monitor)
+        if index >= 0:
+            self.monitor_output.setCurrentIndex(index)
         for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
             name = self.settings.value("audio/" + key, "", type=str)
             index = combo.findText(name)
@@ -269,12 +281,14 @@ class MainWindow(QMainWindow):
                 combo.setCurrentIndex(index)
 
     def closeEvent(self, event):
+        self.settings.setValue("audio/monitor", self.monitor_output.currentText())
         self.settings.setValue("studio/preset", self.preset_index)
         self.settings.setValue("studio/model", self.model_combo.currentData() or "")
         for key, combo in (("input", self.input_combo), ("output", self.output_combo)):
             if combo.currentData() is not None:
                 self.settings.setValue("audio/" + key, combo.currentText())
         self.settings.sync()
+        self.stop_monitor()
         self.stop_conversion()
         if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
             self.engine_process.kill()
@@ -354,6 +368,12 @@ class MainWindow(QMainWindow):
         model_box.addWidget(self.model_hint)
         box.addWidget(self.model_panel)
 
+        self.monitor_button = QPushButton("🎧   Проверить голос")
+        self.monitor_button.setCheckable(True)
+        self.monitor_button.setToolTip("Включает прослушивание микрофона в наушниках.")
+        self.monitor_button.clicked.connect(self.toggle_monitor)
+        box.addWidget(self.monitor_button)
+
         controls = QHBoxLayout()
         self.start_button = QPushButton("▶   ЗАПУСТИТЬ ПРЕОБРАЗОВАНИЕ")
         self.start_button.setObjectName("primary")
@@ -405,6 +425,10 @@ class MainWindow(QMainWindow):
         self.test_devices_button.clicked.connect(self.test_audio_devices)
         device_actions.addWidget(self.test_devices_button)
         box.addLayout(device_actions)
+        self.monitor_output = QComboBox()
+        monitor_card, monitor_box = make_card("Выход проверки", "Выбери наушники для прослушивания своего голоса.")
+        monitor_box.addWidget(self.monitor_output)
+        box.addWidget(monitor_card)
         self.device_info = QLabel("Список устройств не проверен.")
         self.device_info.setObjectName("muted")
         box.addWidget(self.device_info)
@@ -427,8 +451,89 @@ class MainWindow(QMainWindow):
             item.setWordWrap(True)
             panel_box.addWidget(item)
         box.addWidget(panel)
+        guide = QPushButton("Открыть приветствие и инструкцию")
+        guide.clicked.connect(self.show_guide)
+        box.addWidget(guide)
         box.addStretch()
         return page
+
+    def show_guide(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Добро пожаловать в MILA")
+        dialog.resize(610, 580)
+        layout = QVBoxLayout(dialog)
+        title = QLabel("MILA  /  Добро пожаловать")
+        title.setObjectName("section")
+        layout.addWidget(title)
+        guide = QTextBrowser()
+        guide.setStyleSheet("background:#171020; color:#eee6ff; border:1px solid #513775; border-radius:14px; padding:12px;")
+        guide.setOpenExternalLinks(True)
+        guide.setHtml("""
+        <h2>Голосовая студия MILA</h2>
+        <p>Меняй звучание микрофона в реальном времени. Выбери встроенный эффект
+        или подключи нейросетевую модель RVC.</p>
+        <h3>Быстрый старт</h3>
+        <ol>
+        <li>В разделе «Аудиоустройства» выбери микрофон и выход.</li>
+        <li>В «Выход проверки» выбери наушники. Нажми «Проверить голос»,
+        чтобы услышать встроенный эффект. Повторное нажатие выключает прослушивание.
+        Для RVC проверка воспроизводит исходный микрофон.</li>
+        <li>Выбери эффект в студии и запусти преобразование.</li>
+        </ol>
+        <h3>Как получить более естественный женский голос</h3>
+        <p>Встроенный пресет меняет высоту и окраску звука. Для изменения тембра
+        выбери RVC v2 с поддержкой высоты тона (f0). Используй модель, которую
+        создал сам или получил с разрешением владельца голоса.</p>
+        <ol>
+        <li>Установи 64-битный Python 3.10 и драйвер NVIDIA при использовании CUDA.</li>
+        <li>Запусти scripts/setup_engine.bat из папки MILA. Первичная установка
+        и загрузка базовых файлов потребуют интернета и нескольких ГБ места.</li>
+        <li>В студии выбери «RVC · нейросеть» и добавь доверенный файл .pth.</li>
+        <li>Выбери модель и запусти преобразование. Базовый кодировщик
+        загружается при первом запуске RVC.</li>
+        </ol>
+        <p><a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI">Документация RVC</a></p>
+        <h3>Для Discord и игр</h3>
+        <p>Установи виртуальный аудиокабель. В MILA выбери его выход,
+        а в другом приложении — соответствующий вход. Наушники используй для проверки,
+        чтобы избежать эха. Программа не включает прослушивание автоматически.</p>
+        """)
+        layout.addWidget(guide)
+        next_button = QPushButton("Далее  →  В студию")
+        next_button.setObjectName("primary")
+        next_button.clicked.connect(dialog.accept)
+        layout.addWidget(next_button)
+        dialog.exec()
+        self.settings.setValue("guide/seen", True)
+
+    def stop_monitor(self):
+        self.monitor_stream.stop()
+        self.monitor_button.setChecked(False)
+        self.monitor_button.setText("🎧   Проверить голос")
+        if hasattr(self, "status") and self.monitor_stream.stream is None:
+            self.status.setText("●  ГОЛОС: ОЖИДАНИЕ")
+
+    def toggle_monitor(self, checked):
+        if not checked:
+            self.stop_monitor()
+            return
+        input_id = self.input_combo.currentData()
+        output_id = self.monitor_output.currentData()
+        if input_id is None or output_id is None:
+            self.stop_monitor()
+            QMessageBox.warning(self, "Проверка", "Выбери микрофон и наушники в аудиоустройствах.")
+            return
+        self.stop_conversion()
+        try:
+            pitch = PRESETS[self.preset_index][1] if self.preset_index < len(PRESETS) else 0
+            self.monitor_stream.set_pitch(pitch)
+            self.monitor_stream.start(int(input_id), int(output_id))
+        except Exception as exc:
+            self.stop_monitor()
+            QMessageBox.warning(self, "Проверка", str(exc))
+            return
+        self.monitor_button.setText("■   Выключить проверку")
+        self.status.setText("●  ПРОВЕРКА МИКРОФОНА")
 
     def start_builtin(self):
         input_id = self.input_combo.currentData()
@@ -451,6 +556,7 @@ class MainWindow(QMainWindow):
             index = 0
         previous = getattr(self, "preset_index", index)
         if (previous == len(PRESETS)) != (index == len(PRESETS)):
+            self.stop_monitor()
             self.stop_conversion()
         self.preset_index = index
         for i, button in enumerate(self.preset_buttons):
@@ -460,6 +566,7 @@ class MainWindow(QMainWindow):
         self.engine_button.setVisible(neural)
         if not neural:
             self.voice_stream.set_pitch(PRESETS[index][1])
+            self.monitor_stream.set_pitch(PRESETS[index][1])
         self.settings.setValue("studio/preset", index)
 
     def configure_engine(self):
@@ -472,6 +579,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "RVC", "Путь сохранён.")
 
     def start_conversion(self):
+        self.stop_monitor()
         if self.preset_index < len(PRESETS):
             self.start_builtin()
             return
@@ -553,7 +661,7 @@ class MainWindow(QMainWindow):
         self.stop_button.setEnabled(False)
         self.status.setText("●  ГОЛОС: ОЖИДАНИЕ")
         if self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning:
-            self.engine_process.terminate()
+            self.engine_process.kill()
             self.stop_button.setEnabled(False)
 
     def filter_voices(self, text):
@@ -656,6 +764,7 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Результат проверки аудио", "\n\n".join(results))
 
     def refresh_devices(self):
+        previous_monitor = self.monitor_output.currentText()
         previous_input = self.input_combo.currentText()
         previous_output = self.output_combo.currentText()
         try:
@@ -664,14 +773,24 @@ class MainWindow(QMainWindow):
             outputs = [(str(d["name"]), i) for i, d in enumerate(devices) if int(d["max_output_channels"]) > 0]
             self.input_combo.clear()
             self.output_combo.clear()
+            self.monitor_output.clear()
             for name, index in inputs:
                 self.input_combo.addItem(name, index)
             for name, index in outputs:
                 self.output_combo.addItem(name, index)
+                self.monitor_output.addItem(name, index)
             for combo, previous in ((self.input_combo, previous_input), (self.output_combo, previous_output)):
                 index = combo.findText(previous) if previous else -1
                 if index >= 0:
                     combo.setCurrentIndex(index)
+            monitor_index = self.monitor_output.findText(previous_monitor) if previous_monitor else -1
+            if monitor_index < 0:
+                try:
+                    monitor_index = self.monitor_output.findData(int(sd.default.device[1]))
+                except (ValueError, TypeError):
+                    monitor_index = -1
+            if monitor_index >= 0:
+                self.monitor_output.setCurrentIndex(monitor_index)
             if not inputs:
                 self.input_combo.addItem("Микрофоны не найдены")
             if not outputs:
@@ -680,6 +799,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.input_combo.clear()
             self.output_combo.clear()
+            self.monitor_output.clear()
             self.input_combo.addItem("Список недоступен")
             self.output_combo.addItem("Список недоступен")
             self.device_info.setText(f"Ошибка аудиоподсистемы: {exc}")
