@@ -6,6 +6,7 @@ on:
     branches: [main, studio-persistent-preferences]
     paths:
       - "src/**"
+      - "tests/**"
       - "requirements.txt"
       - "pyproject.toml"
       - ".github/workflows/build-windows.yml"
@@ -27,6 +28,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
+      - name: Test audio and interface
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
       - name: Build portable Windows app
         run: |
           pyinstaller --noconfirm --clean --windowed --onedir --paths src --name MILA-VOICE-AI --collect-all PySide6 --collect-binaries sounddevice --collect-data sounddevice --hidden-import sounddevice --add-data "src/mila_voice/rvc_worker.py;mila_voice" src/mila_voice/__main__.py
