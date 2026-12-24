@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient, QP
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QLineEdit
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QDialog, QTextBrowser, QScrollArea,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QDialog, QTextBrowser, QScrollArea, QProgressBar,
     QPushButton, QStackedWidget, QVBoxLayout, QWidget, QMessageBox
 )
 
@@ -175,7 +175,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("MILA VOICE AI")
         self.resize(1280, 820)
-        self.setMinimumSize(900, 650)
+        self.setMinimumSize(760, 540)
         self.setStyleSheet(STYLE + GLASS_STYLE)
 
         root = GlassWorkspace()
@@ -186,7 +186,7 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(218)
+        sidebar.setFixedWidth(180)
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(20, 30, 20, 24)
         logo = QLabel("MILA")
@@ -217,7 +217,7 @@ class MainWindow(QMainWindow):
 
         content = QWidget()
         main = QVBoxLayout(content)
-        main.setContentsMargins(34, 30, 34, 30)
+        main.setContentsMargins(20, 20, 20, 20)
         main.setSpacing(16)
 
         top = QFrame()
@@ -261,6 +261,13 @@ class MainWindow(QMainWindow):
             preset = len(PRESETS)
         self.settings.setValue("studio/presetVersion", 2)
         self.select_preset(preset)
+        self.audio_timer = QTimer(self)
+        self.audio_timer.setInterval(500)
+        self.audio_timer.timeout.connect(self.check_audio_health)
+        self.audio_timer.start()
+        self.input_combo.currentIndexChanged.connect(self.device_selection_changed)
+        self.output_combo.currentIndexChanged.connect(self.device_selection_changed)
+        self.monitor_output.currentIndexChanged.connect(self.device_selection_changed)
         if not self.settings.value("guide/seen", False, type=bool):
             QTimer.singleShot(0, self.show_guide)
 
@@ -373,6 +380,11 @@ class MainWindow(QMainWindow):
         self.monitor_button.setToolTip("Включает прослушивание микрофона в наушниках.")
         self.monitor_button.clicked.connect(self.toggle_monitor)
         box.addWidget(self.monitor_button)
+        self.level_meter = QProgressBar()
+        self.level_meter.setRange(0, 100)
+        self.level_meter.setValue(0)
+        self.level_meter.setFormat("Уровень микрофона · %p%")
+        box.addWidget(self.level_meter)
 
         controls = QHBoxLayout()
         self.start_button = QPushButton("▶   ЗАПУСТИТЬ ПРЕОБРАЗОВАНИЕ")
@@ -514,8 +526,32 @@ class MainWindow(QMainWindow):
         dialog.exec()
         self.settings.setValue("guide/seen", True)
 
+    def device_selection_changed(self, *args):
+        if self.monitor_stream.stream is not None:
+            self.stop_monitor()
+        if self.voice_stream.stream is not None or (
+            self.engine_process and self.engine_process.state() != QProcess.ProcessState.NotRunning
+        ):
+            self.stop_conversion()
+
+    def check_audio_health(self):
+        monitor_error = self.monitor_stream.running_error()
+        conversion_error = self.voice_stream.running_error()
+        if monitor_error:
+            self.stop_monitor()
+            self.status.setText("●  ОШИБКА ПРОВЕРКИ")
+            QMessageBox.warning(self, "Проверка микрофона", monitor_error)
+        elif conversion_error:
+            self.stop_conversion()
+            self.status.setText("●  ОШИБКА АУДИО")
+            QMessageBox.warning(self, "Преобразование", conversion_error)
+        level = getattr(self.monitor_stream, "level", 0.0) if self.monitor_stream.stream else 0.0
+        self.level_meter.setValue(min(100, max(0, int(level * 300))))
+
     def stop_monitor(self):
         self.monitor_stream.stop()
+        if hasattr(self, "level_meter"):
+            self.level_meter.setValue(0)
         self.monitor_button.setChecked(False)
         self.monitor_button.setText("🎧   Проверить голос")
         if hasattr(self, "status") and self.monitor_stream.stream is None:
@@ -833,4 +869,13 @@ QPushButton#primary {
     border: 1px solid #c6a5ff;
 }
 QLabel#muted { color: #b6a9ca; }
+"""
+
+GLASS_STYLE += """
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }
+QProgressBar { background: #1c1329; border: 1px solid #553b77; border-radius: 9px;
+               min-height: 22px; color: #eee3ff; text-align: center; }
+QProgressBar::chunk { background: #8755df; border-radius: 8px; }
+QComboBox { min-width: 90px; padding: 10px; }
+QPushButton { padding: 10px 12px; }
 """
